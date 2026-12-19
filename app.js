@@ -25,6 +25,12 @@ const store = {
   set(k, v) { try { localStorage.setItem('pf.' + k, JSON.stringify(v)); } catch {} },
 };
 
+// Your character's look (see looks.js); computer players get a look from their name.
+let myLook = LOOKS.clean(store.get('look', null) || LOOKS.random(Math.floor(Math.random() * 1e9)));
+store.set('look', myLook);
+const lookFor = n => LOOKS.random(LOOKS.seedOf(n));
+const looksOf = () => (G.seats || []).map(x => x && x.look ? LOOKS.clean(x.look) : null);
+
 // mode: 'menu' | 'setup' | 'local' | 'lobby' | 'host' | 'guest'
 // seats: [{n, k: 'h' (human here) | 'a' (computer) | 'r' (remote person), peer}]
 let G = { mode: 'menu' };
@@ -83,6 +89,8 @@ function setThree(on) {
   if (window.World && World.ok) World.setActive(on);
   const b = $('#viewBtn');
   if (b) { b.textContent = on ? '2D board' : '3D table'; b.hidden = !(window.World && World.ok); }
+  const d = $('#detailBtn');
+  if (d) d.hidden = !on;
 }
 
 const S = () => G.s;
@@ -110,7 +118,7 @@ function doAction(a) {
     if (err) return flash(err);
     G.k = (G.k || 0) + 1;
     G.waiting = s.seq;
-    G.room.presence({ pf: 'g', n: G.name, act: { k: G.k, a } }).catch(() => {});
+    G.room.presence({ pf: 'g', n: G.name, act: { k: G.k, a }, look: myLook }).catch(() => {});
     setTimeout(() => { if (G.waiting != null) { G.waiting = null; render(); } }, 5000);
     resetUi(); render();
     return;
@@ -667,7 +675,7 @@ function renderTable3d() {
     </section>` : `<section class="mine3"><div class="mycol3"><div class="log" aria-live="polite">${logs.map(l => `<p>${esc(l)}</p>`).join('')}</div></div><p class="wait">You are watching this game</p></section>`}
   </div>`;
   fitWorld();
-  World.sync({ s, me: m, order, decider: d, kingdom: ROWK(), cards: E.CARDS, img: kImg, pimg: pImg, can, canPhil });
+  World.sync({ s, me: m, order, decider: d, kingdom: ROWK(), cards: E.CARDS, img: kImg, pimg: pImg, can, canPhil, looks: looksOf() });
 }
 
 function handHtml() {
@@ -827,7 +835,7 @@ function openModal(spec) { modal = spec; renderModal(); }
 function closeModal() { modal = null; renderModal(); }
 
 function renderModal() {
-  if (!modal) { modalEl.innerHTML = ''; modalEl._key = null; return; }
+  if (!modal) { modalEl.innerHTML = ''; modalEl._key = null; mountLook(); return; }
   const key = modal.k + '|' + (modal.card ?? '') + '|' + (modal.id ?? '') + '|' + (modal.view ?? '');
   const html = modalHtml();
   if (html == null) { modal = null; modalEl.innerHTML = ''; return; }
@@ -840,6 +848,22 @@ function renderModal() {
   if (same && ov) { ov.style.animation = 'none'; ov.querySelectorAll('.panel,.inner').forEach(e => { e.style.animation = 'none'; }); }
   if (sc && modalEl.querySelector('.scroll')) modalEl.querySelector('.scroll').scrollTop = sc;
   if (!same) { const f = modalEl.querySelector('[data-focus]') || modalEl.querySelector('button'); if (f) f.focus({ preventScroll: true }); }
+  mountLook();
+}
+let lookPrev = null;
+function mountLook() {
+  const c = modal && modal.k === 'look' ? $('#lookCanvas') : null;
+  if (lookPrev && lookPrev.canvas !== c) { if (lookPrev.p) lookPrev.p.dispose(); lookPrev = null; }
+  if (c && !lookPrev) lookPrev = { canvas: c, p: World.avatar(c, myLook) };
+}
+function setLook(lk) {
+  myLook = LOOKS.clean(lk); store.set('look', myLook);
+  $$('#modal [data-lk]').forEach(b => b.setAttribute('aria-pressed', myLook[b.dataset.lk] === +b.dataset.lv));
+  if (lookPrev && lookPrev.p) lookPrev.p.set(myLook);
+  // let the room see it
+  if (G.host && G.seats && G.seats[0]) { G.seats[0].look = myLook; hostSync(); if (in3d && G.s) render(); }
+  else if (G.mode === 'guest' && G.room) G.room.presence({ pf: 'g', n: G.name, act: null, look: myLook }).catch(() => {});
+  else if (G.mode === 'local' && G.seats && G.seats[0] && G.seats[0].k === 'h') G.seats[0].look = myLook;
 }
 
 function cardInfo(k) { const c = E.CARDS[k]; return `${esc(c.name)} · ${TYPE[c.type]} · costs ${c.cost}<br>${esc(c.text)}`; }
@@ -881,6 +905,22 @@ function modalHtml() {
     case 'pile': return s ? pileViewer() : null;
     case 'rules': return rulesHtml();
     case 'index': return indexHtml();
+    case 'look': {
+      const row = k => {
+        const o = LOOKS.L[k];
+        const opts = (o.colors || o.names).map((v, i) => o.colors
+          ? `<button class="sw" data-lk="${k}" data-lv="${i}" aria-pressed="${myLook[k] === i}" aria-label="${o.label} ${i + 1}" style="background:#${v.toString(16).padStart(6, '0')}"></button>`
+          : `<button class="chip" data-lk="${k}" data-lv="${i}" aria-pressed="${myLook[k] === i}">${esc(v)}</button>`).join('');
+        return `<div class="lrow"><span>${o.label}</span><div class="lopts">${opts}</div></div>`;
+      };
+      return `<div class="ov" role="dialog" aria-label="Your character"><div class="panel lookp">
+        <h2>Your character</h2>
+        <p class="muted">This is how you appear at the 3D table. In online games everyone sees each other's look.</p>
+        <div class="lookgrid"><div class="lookprev">${window.World && World.ok ? '<canvas id="lookCanvas" aria-label="Preview of your character"></canvas>' : '<p class="muted">The preview needs 3D graphics, which this browser has turned off.</p>'}</div>
+        <div class="lookrows scroll">${LOOKS.KEYS.map(row).join('')}</div></div>
+        <div class="row"><button class="btn" data-lrand="1">Surprise me</button><button class="btn red" data-close="1" data-focus="1">Done</button></div>
+      </div></div>`;
+    }
     case 'leave':
       return `<div class="ov"><div class="panel" role="dialog" aria-label="Leave this game"><h2>Leave this game?</h2><p>${G.mode === 'host' || G.mode === 'lobby' ? 'Everyone in your room will be disconnected.' : 'The game in progress will be lost.'}</p>
         <div class="row"><button class="btn red" data-go="menu">Leave</button><button class="btn" data-close="1" data-focus="1">Keep playing</button></div></div></div>`;
@@ -1086,7 +1126,7 @@ function renderSetup(kind) {
     const names = [...Array(nh)].map((_, i) => ($('#nm' + i).value.trim() || 'Player ' + (i + 1)).slice(0, 16));
     const keep = saved.slice(); names.forEach((n, i) => keep[i] = n); store.set('names', keep);
     const bots = ['Plato', 'Hypatia', 'Kant', 'Avicenna', 'Diogenes', 'Simone', 'Hume'].filter(b => !names.includes(b)).sort(() => Math.random() - .5);
-    startLocal(names.map(n => ({ n, k: 'h' })).concat([...Array(nai)].map((_, i) => ({ n: bots[i], k: 'a' }))), readOptions());
+    startLocal(names.map((n, i) => ({ n, k: 'h', look: i === 0 ? myLook : lookFor(n) })).concat([...Array(nai)].map((_, i) => ({ n: bots[i], k: 'a', look: lookFor(bots[i]) }))), readOptions());
   };
 }
 
@@ -1145,7 +1185,7 @@ async function hostRoom(name) {
   const code = [...Array(4)].map(() => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
   let room;
   try { room = await r.join(roomName(code)); } catch (e) { return flash('Could not open a room: ' + (e.code || e.message)); }
-  G = { mode: 'lobby', host: true, room, code, seats: [{ n: name, k: 'h' }], lastK: {}, s: null, opts: store.get('opts2', { goal: 25, venue: 'rotate' }) };
+  G = { mode: 'lobby', host: true, room, code, seats: [{ n: name, k: 'h', look: myLook }], lastK: {}, s: null, opts: store.get('opts2', { goal: 25, venue: 'rotate' }) };
   viewer = 0; revealed = true;
   room.onPeers(ch => hostPeers(ch.peers));
   hostSync();
@@ -1163,7 +1203,7 @@ function hostPeers(peers) {
     if (seat < 0) {
       const a = p.presence.act;
       G.lastK[p.peer] = (a && a.k) || 0;
-      if (!G.s && G.seats.length < 5) { G.seats.push({ n: nm, k: 'r', peer: p.peer }); changed = true; }
+      if (!G.s && G.seats.length < 5) { G.seats.push({ n: nm, k: 'r', peer: p.peer, look: LOOKS.clean(p.presence.look) }); changed = true; }
       else if (G.s) {
         const free = G.seats.findIndex(x => x.k === 'r' && !present.has(x.peer) && x.n === nm);
         if (free >= 0) { G.seats[free].peer = p.peer; changed = true; }
@@ -1171,6 +1211,7 @@ function hostPeers(peers) {
       continue;
     }
     if (!G.s && G.seats[seat].n !== nm) { G.seats[seat].n = nm; changed = true; }
+    if (p.presence.look && JSON.stringify(LOOKS.clean(p.presence.look)) !== JSON.stringify(G.seats[seat].look)) { G.seats[seat].look = LOOKS.clean(p.presence.look); changed = true; }
     const a = p.presence.act;
     if (G.s && a && typeof a.k === 'number' && a.k > (G.lastK[p.peer] || 0)) {
       G.lastK[p.peer] = a.k;
@@ -1193,7 +1234,7 @@ function hostSync() {
     // Send what each screen needs; deck order stays on the host.
     st = Object.assign({}, G.s, { log: G.s.log.slice(-8), fx: G.s.fx.slice(-12), players: G.s.players.map(p => Object.assign({}, p, { deck: p.deck.slice().sort((a, b) => a - b) })), agora: Object.assign({}, G.s.agora, { deck: G.s.agora.deck.slice().sort((a, b) => a - b) }) });
   }
-  const msg = { pf: 'h', code: G.code, seats: G.seats.map(x => ({ n: x.n, k: x.k, peer: x.peer || null })), opts: G.opts, s: st };
+  const msg = { pf: 'h', code: G.code, seats: G.seats.map(x => ({ n: x.n, k: x.k, peer: x.peer || null, look: x.look || null })), opts: G.opts, s: st };
   G.room.presence(msg).catch(() => {
     if (st) { st.log = st.log.slice(-2); st.fx = st.fx.slice(-6); G.room.presence(msg).catch(() => {}); }
   });
@@ -1206,7 +1247,7 @@ async function joinRoom(code, name) {
   try { room = await r.join(roomName(code)); } catch (e) { return flash('Could not join: ' + (e.code || e.message)); }
   freshBoard();
   G = { mode: 'guest', room, code, name, k: 0, s: null, seats: [], mySeat: -1, waiting: null, hostGone: false };
-  room.presence({ pf: 'g', n: name, act: null });
+  room.presence({ pf: 'g', n: name, act: null, look: myLook });
   statusEl.textContent = 'Looking for the host…';
   app.innerHTML = `<div class="form panel"><h2>Room ${esc(code)}</h2><p>Looking for the host of this room…</p><div class="row"><button class="btn" data-go="menu">Leave</button></div></div>`;
   let seenHost = false;
@@ -1258,7 +1299,7 @@ function renderLobby() {
   $('#copyCode').onclick = () => navigator.clipboard.writeText(G.code).then(() => { $('#copyCode').textContent = 'Copied'; }, () => {});
   $('#addBot').onclick = () => {
     const bots = ['Plato', 'Hypatia', 'Kant', 'Avicenna', 'Diogenes'].filter(b => !G.seats.some(x => x.n === b));
-    G.seats.push({ n: bots[0] || 'Bot', k: 'a' }); hostSync(); render();
+    G.seats.push({ n: bots[0] || 'Bot', k: 'a', look: lookFor(bots[0] || 'Bot') }); hostSync(); render();
   };
   $('#startOnline').onclick = () => {
     G.opts = readOptions();
@@ -1285,6 +1326,9 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,[data-close]');
   if (!t) return;
   const ds = t.dataset;
+  if (ds.lk) { setLook(Object.assign({}, myLook, { [ds.lk]: +ds.lv })); modalEl._html = null; return; }
+  if (ds.lrand != null) { setLook(LOOKS.random(Math.floor(Math.random() * 1e9))); modalEl._html = null; return; }
+  if (ds.go === 'look') { openModal({ k: 'look' }); return; }
   if (ds.close != null && t.closest('#modal')) {
     // Close on the backdrop, on close buttons, or anywhere on a close-up except its buttons.
     const ov = t.closest('.ov');
@@ -1330,7 +1374,23 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#venue,#goal,#setSize,input[name=pack]')) readOptions(); });
-document.addEventListener('pointerover', e => { const h = e.target.closest && e.target.closest('button.hit[data-hit]'); if (in3d) World.hover(h ? h.dataset.hit : null); });
+document.addEventListener('pointerover', e => { const h = e.target.closest && e.target.closest('button.hit[data-hit]'); if (in3d) World.hover(h ? h.dataset.hit : null); magnify(h); });
+// On the 3D table, pointing at a card shows it large beside the pointer so it can be read.
+let magEl = null;
+function magnify(h) {
+  const src = !h || !in3d || !matchMedia('(hover:hover)').matches ? null
+    : h.dataset.pile != null ? kImg(+h.dataset.pile) : h.dataset.philbuy != null ? pImg(+h.dataset.philbuy)
+    : h.dataset.zoomp != null ? pImg(+h.dataset.zoomp) : h.dataset.src || null;
+  if (!src) { if (magEl) magEl.hidden = true; return; }
+  if (!magEl) { magEl = document.createElement('div'); magEl.className = 'mag'; magEl.setAttribute('aria-hidden', 'true'); magEl.innerHTML = '<img alt="">'; document.body.appendChild(magEl); }
+  magEl.querySelector('img').src = src;
+  const r = h.getBoundingClientRect(), w = Math.min(260, innerWidth * .28), hh = w * 1122 / 822;
+  const x = r.right + 16 + w < innerWidth ? r.right + 16 : Math.max(8, r.left - 16 - w);
+  const y = Math.max(56, Math.min(innerHeight - hh - 8, r.top + r.height / 2 - hh / 2));
+  magEl.style.cssText = `left:${x}px;top:${y}px;width:${w}px`;
+  magEl.hidden = false;
+}
+document.addEventListener('pointerout', e => { if (magEl && e.target.closest && e.target.closest('button.hit[data-hit]') && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('button.hit[data-hit]'))) magEl.hidden = true; });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (modal) { if (modal.back) { modal = modal.back; renderModal(); } else closeModal(); return; }
@@ -1363,6 +1423,16 @@ $('#homeBtn').onclick = () => {
 };
 $('#rulesBtn').onclick = () => openModal({ k: 'rules' });
 $('#fxBtn').onclick = () => setCardFx(!fxPref);
+// How sharp the 3D table is drawn: chunky pixels, medium (default) or sharp.
+const DETAILS = ['chunky', 'medium', 'sharp'];
+let detailPref = DETAILS.includes(store.get('detail', 'medium')) ? store.get('detail', 'medium') : 'medium';
+function setDetail(d) {
+  detailPref = d; store.set('detail', d);
+  if (window.World && World.ok) World.setDetail(d);
+  const b = $('#detailBtn'); if (b) b.textContent = 'Pixels: ' + d;
+}
+setDetail(detailPref);
+$('#detailBtn').onclick = () => setDetail(DETAILS[(DETAILS.indexOf(detailPref) + 1) % 3]);
 setCardFx(fxPref);
 $('#indexBtn').onclick = () => openModal({ k: 'index' });
 $('#viewBtn').onclick = () => { viewPref = in3d ? '2d' : '3d'; store.set('view', viewPref); if (S() && !['menu', 'setup', 'lobby'].includes(G.mode)) render(); else setThree(false); };

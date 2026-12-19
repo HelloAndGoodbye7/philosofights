@@ -4,8 +4,8 @@
 (function () {
   const T = window.THREE;
   if (!T) { window.World = { ok: false, init() { return false; } }; return; }
-  const W = { ok: true, active: false, tune: { dist: 15.2, el: 47, lookZ: .3 } };
-  const AR = 1122 / 822, CW = 0.62, CH = CW * AR;
+  const W = { ok: true, active: false, tune: { dist: 15.2, el: 56, lookZ: .3 } };
+  const AR = 1122 / 822, CW = 0.68, CH = CW * AR;
   const TW = 12.6, TD = 7.6;                 // table top size
   const COLORS = [0xe0191b, 0x2f6fe0, 0xe8a91b, 0x2fa35a, 0xa35bd6];
   let renderer, scene, camera, host, canvas, venue = null, roomG = null, tableG = null, dyn = null;
@@ -23,7 +23,7 @@
     const t = tl.load(src);
     t.encoding = T.sRGBEncoding;
     if (pixel) { t.magFilter = T.NearestFilter; t.minFilter = T.NearestMipmapNearestFilter; }
-    else { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); }
+    else { t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy()); }
     return texCache[key] = t;
   }
   const lam = (color, o) => new T.MeshLambertMaterial(Object.assign({ color, flatShading: true }, o || {}));
@@ -37,7 +37,7 @@
     const g = new T.Group(), w = CW * scale, h = CH * scale;
     const body = new T.Mesh(unitBox, back ? darkEdge : edgeMat);
     body.castShadow = true; body.receiveShadow = true;
-    const fm = new T.MeshLambertMaterial({ color: 0xffffff });
+    const fm = new T.MeshBasicMaterial({ color: 0xffffff });
     const face = new T.Mesh(unitPlane, fm);
     face.rotation.x = -Math.PI / 2; face.scale.set(w, h, 1);
     const empty = new T.Mesh(new T.RingGeometry(.001, .002, 4), lam(0));
@@ -400,25 +400,109 @@
     scene.add(tableG);
     baked = null;
   }
-  function disposeTree(o) { o.traverse(x => { if (x.geometry && x.geometry !== unitBox && x.geometry !== unitPlane) x.geometry.dispose(); }); }
+  function disposeTree(o) { o.traverse(x => { if (x.geometry && x.geometry !== unitBox && x.geometry !== unitPlane && !x.geometry.keep) x.geometry.dispose(); }); }
 
   // ---------- figures around the table ----------
-  function figure(color, seed) {
+  // A seated figure dressed in a player's look (see looks.js). Faces +z, toward the table.
+  const geo = {};
+  const G_ = (k, f) => geo[k] || (geo[k] = Object.assign(f(), { keep: true }));
+  function person(look) {
+    const LK = window.LOOKS, L = LK.L, o = LK.clean(look);
     const g = new T.Group();
-    const skin = [0xc99a72, 0x8d5a3b, 0xe0b48e, 0xa8744e, 0xd9a77f][seed % 5];
-    const chair = box(1.5, 2.6, .25, lam(0x2a1a10)); chair.position.set(0, 0, -.55); g.add(chair);
-    const body = new T.Mesh(new T.CylinderGeometry(.42, .62, 1.5, 7), lam(0xe6dcc6)); body.position.y = .2; body.castShadow = true; g.add(body);
-    const sash = new T.Mesh(new T.CylinderGeometry(.47, .55, .32, 7), lam(color)); sash.position.y = .45; sash.rotation.z = .35; g.add(sash);
-    const head = new T.Mesh(new T.IcosahedronGeometry(.3, 1), lam(skin)); head.position.y = 1.25; head.scale.y = 1.12; g.add(head);
-    const hair = new T.Mesh(new T.IcosahedronGeometry(.31, 0), lam([0x2a1c12, 0xd9d4c8, 0x5a3a1c, 0x111111, 0x8a8a8a][(seed * 3) % 5])); hair.position.set(0, 1.36, -.07); hair.scale.set(1, .8, 1); g.add(hair);
-    if (seed % 2 === 0) { const beard = new T.Mesh(new T.IcosahedronGeometry(.2, 0), hair.material); beard.position.set(0, 1.05, .16); g.add(beard); }
-    const halo = new T.Mesh(new T.TorusGeometry(.38, .04, 4, 14), new T.MeshBasicMaterial({ color: 0xffcf4a })); halo.rotation.x = Math.PI / 2; halo.position.y = 1.78; halo.visible = false; g.add(halo);
-    const armL = new T.Mesh(new T.CylinderGeometry(.11, .13, .8, 5), body.material); armL.position.set(-.42, .45, .3); armL.rotation.set(1.2, 0, .35); g.add(armL);
+    const skinM = lam(L.skin.colors[o.skin]), hairM = lam(L.hairColor.colors[o.hairColor]);
+    const clothC = L.outfitColor.colors[o.outfitColor], clothM = lam(clothC);
+    const dark = lam(0x1a1410), white = lam(0xf4efe4);
+    const add = (geom, mat, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => {
+      const m = new T.Mesh(geom, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m;
+    };
+    const cyl = G_('cyl', () => new T.CylinderGeometry(.42, .62, 1.5, 8));
+    const ico = r => G_('ico' + r, () => new T.IcosahedronGeometry(r, 1));
+    const ico0 = r => G_('ico0' + r, () => new T.IcosahedronGeometry(r, 0));
+    const bx = G_('box', () => new T.BoxGeometry(1, 1, 1));
+    const cone = G_('cone', () => new T.ConeGeometry(1, 1, 6));
+    const tor = (r, t) => G_('tor' + r + t, () => new T.TorusGeometry(r, t, 5, 14));
+    // body and clothes
+    const outfit = o.outfit;
+    if (outfit === 0) { // toga: cream body with a coloured sash
+      add(cyl, lam(0xe6dcc6), 0, .2, 0);
+      add(G_('sash', () => new T.CylinderGeometry(.47, .55, .32, 8)), clothM, 0, .45, 0, 1, 1, 1, 0, 0, .35);
+    } else if (outfit === 1 || outfit === 4) { // robe / monk
+      add(cyl, clothM, 0, .2, 0);
+      add(tor(.34, .09), clothM, 0, 1.0, -.08, 1, 1, 1, Math.PI / 2.4, 0, 0); // hood folded back
+      if (outfit === 4) add(tor(.5, .04), lam(0xc8a46a), 0, .25, 0, 1, 1, 1, Math.PI / 2, 0, 0); // rope belt
+    } else if (outfit === 2) { // coat with white collar and buttons
+      add(cyl, clothM, 0, .2, 0);
+      add(cone, white, 0, .9, .18, .22, .3, .1, Math.PI, 0, 0);
+      for (let k = 0; k < 3; k++) add(bx, lam(0xd9b44a), 0, .6 - k * .22, .5 + k * .025, .06, .06, .04);
+    } else if (outfit === 3) { // hoodie with hood behind the head and a pocket
+      add(cyl, clothM, 0, .2, 0);
+      add(tor(.3, .12), clothM, 0, 1.02, -.12, 1, 1, 1, Math.PI / 2.6, 0, 0);
+      add(bx, lam(new T.Color(clothC).multiplyScalar(.8).getHex()), 0, .15, .56, .5, .25, .05);
+    } else { // sweater with a stripe
+      add(cyl, clothM, 0, .2, 0);
+      add(G_('stripe', () => new T.CylinderGeometry(.5, .53, .14, 8)), white, 0, .55, 0);
+    }
+    const armL = add(G_('arm', () => new T.CylinderGeometry(.11, .13, .8, 6)), outfit === 0 ? lam(0xe6dcc6) : clothM, -.42, .45, .3, 1, 1, 1, 1.2, 0, .35);
     const armR = armL.clone(); armR.position.x = .42; armR.rotation.z = -.35; g.add(armR);
-    const fan = new T.Group(); fan.position.set(0, .62, .62); fan.rotation.x = -.95; g.add(fan);
-    g.userData = { halo, fan, head };
+    // head and face
+    const head = add(ico(.3), skinM, 0, 1.25, 0, 1, 1.12, 1);
+    const eyeG = G_('eye', () => new T.BoxGeometry(.055, .07, .03));
+    add(eyeG, dark, -.1, 1.3, .27); add(eyeG, dark, .1, 1.3, .27);
+    add(G_('mouth', () => new T.BoxGeometry(.1, .025, .03)), lam(0x7a3a2a), 0, 1.14, .285);
+    if (o.face === 1) add(ico0(.2), hairM, 0, 1.06, .16, 1.1, 1, .9);
+    if (o.face === 2) add(bx, hairM, 0, 1.19, .3, .2, .045, .05);
+    if (o.face === 3) { add(ico0(.2), hairM, 0, 1.02, .17, 1.1, 1.1, .9); add(cone, hairM, 0, .78, .2, .14, .35, .1, Math.PI, 0, 0); }
+    if (o.face === 4) { const ch = lam(0xe8798a); add(eyeG, ch, -.17, 1.2, .24, 1.2, .6, 1); add(eyeG, ch, .17, 1.2, .24, 1.2, .6, 1); }
+    if (o.eyes === 1) { const gl = tor(.065, .012); add(gl, dark, -.1, 1.3, .3); add(gl, dark, .1, 1.3, .3); add(bx, dark, 0, 1.3, .3, .07, .015, .015); }
+    if (o.eyes === 2) add(bx, lam(0x0b0b10), 0, 1.3, .3, .32, .08, .03);
+    if (o.eyes === 3) { add(tor(.075, .014), lam(0xd9b44a), .1, 1.3, .3); add(bx, lam(0xd9b44a), .16, 1.18, .3, .01, .2, .01); }
+    // hair
+    const hs = o.hair;
+    if (hs !== 0) add(ico0(.31), hairM, 0, 1.36, -.07, 1, .8, 1);
+    if (hs === 2) add(bx, hairM, 0, 1.08, -.22, .58, .55, .2);
+    if (hs === 3) add(ico0(.13), hairM, 0, 1.68, -.08);
+    if (hs === 4) for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; add(ico0(.12), hairM, Math.cos(a) * .27, 1.36 + Math.sin(k * 2.3) * .06, Math.sin(a) * .22 - .05); }
+    if (hs === 5) for (let k = 0; k < 7; k++) { const a = (k / 6 - .5) * 2.2; add(cone, hairM, Math.sin(a) * .2, 1.55, -.05 - Math.cos(a) * .05, .08, .3, .08, 0, 0, -a * .6); }
+    if (hs === 6) add(bx, hairM, 0, 1.22, -.05, .66, .36, .58);
+    // hats
+    const hat = o.hat;
+    if (hat === 1) add(tor(.3, .05), lam(0x4f8a3a), 0, 1.5, -.02, 1, 1, 1, Math.PI / 2.2, 0, 0);
+    if (hat === 2) { add(G_('brim', () => new T.CylinderGeometry(.42, .42, .04, 10)), dark, 0, 1.55, -.03); add(G_('crown', () => new T.CylinderGeometry(.25, .27, .45, 10)), dark, 0, 1.8, -.03); add(G_('band', () => new T.CylinderGeometry(.272, .272, .08, 10)), clothM, 0, 1.62, -.03); }
+    if (hat === 3) { add(G_('brim', () => new T.CylinderGeometry(.42, .42, .04, 10)), lam(0x2a2a7a), 0, 1.55, -.03); add(cone, lam(0x2a2a7a), 0, 1.95, -.05, .3, .8, .3, -.15, 0, 0); add(G_('star', () => new T.OctahedronGeometry(.06)), lam(0xffd66e), 0, 1.85, .14); }
+    if (hat === 4) add(G_('beret', () => new T.CylinderGeometry(.33, .3, .1, 10)), clothM, .05, 1.6, -.04, 1, 1, 1, .15, 0, -.2);
+    if (hat === 5) { add(G_('cap', () => new T.CylinderGeometry(.27, .29, .18, 10)), dark, 0, 1.58, -.03); add(bx, dark, 0, 1.69, -.03, .7, .03, .7, 0, Math.PI / 4, 0); add(bx, lam(0xd9b44a), .3, 1.6, .15, .02, .2, .02); }
+    if (hat === 6) { const gold = lam(0xe6b422); add(G_('crownB', () => new T.CylinderGeometry(.3, .3, .14, 8, 1, true)), gold, 0, 1.6, -.04); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; add(cone, gold, Math.cos(a) * .29, 1.73, Math.sin(a) * .29 - .04, .06, .14, .06); } }
+    g.userData.head = head;
     return g;
   }
+  function figure(color, seed, look) {
+    const g = new T.Group();
+    const chair = box(1.5, 2.6, .25, lam(0x2a1a10)); chair.position.set(0, 0, -.55); g.add(chair);
+    const cushion = box(1.1, 1.6, .06, lam(color)); cushion.position.set(0, .4, -.4); g.add(cushion);
+    const p = person(look || window.LOOKS.random(seed)); g.add(p);
+    const halo = new T.Mesh(new T.TorusGeometry(.38, .04, 4, 14), new T.MeshBasicMaterial({ color: 0xffcf4a })); halo.rotation.x = Math.PI / 2; halo.position.y = 2.25; halo.visible = false; g.add(halo);
+    const fan = new T.Group(); fan.position.set(0, .62, .62); fan.rotation.x = -.95; g.add(fan);
+    g.userData = { halo, fan, head: p };
+    return g;
+  }
+  // A turning preview of one look, in its own small canvas (the look editor).
+  W.avatar = function (canvas, look) {
+    let r;
+    try { r = new T.WebGLRenderer({ canvas, antialias: false, alpha: true }); } catch (e) { return null; }
+    r.outputEncoding = T.sRGBEncoding;
+    const sc = new T.Scene(), cam = new T.PerspectiveCamera(30, 1, .1, 50);
+    cam.position.set(0, 1.5, 5.2); cam.lookAt(0, 1.0, 0);
+    sc.add(new T.HemisphereLight(0xfff3dc, 0x3a2a20, 1.1));
+    const d = new T.DirectionalLight(0xffffff, .9); d.position.set(2, 4, 3); sc.add(d);
+    let p = null, raf = 0, t = 0, alive = true;
+    const set = lk => { if (p) { sc.remove(p); } p = person(lk); sc.add(p); };
+    set(look);
+    const size = () => { const w = canvas.clientWidth || 220, h = canvas.clientHeight || 260; r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+    size();
+    const loop = () => { if (!alive) return; raf = requestAnimationFrame(loop); t += .016; if (p) p.rotation.y = Math.sin(t * .6) * .6; r.render(sc, cam); };
+    loop();
+    return { set, dispose() { alive = false; cancelAnimationFrame(raf); r.dispose(); try { r.forceContextLoss(); } catch {} } };
+  };
 
   // ---------- syncing the board to the game ----------
   let baked = null, seatsG = null, seatsKey = '', forumG = null, forumKey = '', pawns = [];
@@ -459,14 +543,15 @@
     tp.set(s.trash.length, s.trash.length ? v.img(s.trash[s.trash.length - 1]) : null); tp.fm.color.setHex(s.trash.length ? 0x8a7a6a : 0xffffff);
     // seats: me at the near edge, rivals across the table
     const me = v.me, rivals = v.order;
-    const key = rivals.join(',') + '|' + n;
+    const looks = v.looks || [];
+    const key = rivals.join(',') + '|' + n + '|' + JSON.stringify(rivals.map(pi => looks[pi] || null));
     if (seatsKey !== key) {
       seatsKey = key;
       if (seatsG) { dyn.remove(seatsG); disposeTree(seatsG); }
       seatsG = new T.Group(); dyn.add(seatsG);
       const xs = rivals.length === 1 ? [0] : rivals.map((_, j) => -4.2 + j * 8.4 / (rivals.length - 1));
       rivals.forEach((pi, j) => {
-        const f = figure(COLORS[pi], pi + 2);
+        const f = figure(COLORS[pi], pi + 2, looks[pi]);
         f.position.set(xs[j], 0, -4.45); f.userData.pi = pi; f.userData.x = xs[j];
         seatsG.add(f);
       });
@@ -649,7 +734,8 @@
   // ---------- camera ----------
   function frame() {
     const w = host.clientWidth, h = host.clientHeight;
-    const ps = Math.min(1, 560 / h) * (W.crisp ? 2 : 1);
+    const lines = { chunky: 560, medium: 1000, sharp: 1e5 }[W.detail] || 1000;
+    const ps = Math.min(1, lines / h) * (W.crisp ? 2 : 1);
     renderer.setPixelRatio(1);
     renderer.setSize(Math.max(2, Math.round(w * ps)), Math.max(2, Math.round(h * ps)), false);
     camera.aspect = w / h;
@@ -760,6 +846,7 @@
     tick();
     return true;
   };
+  W.setDetail = d => { W.detail = d; if (canvas) canvas.style.imageRendering = d === 'sharp' ? 'auto' : 'pixelated'; if (renderer) frame(); };
   W.setActive = on => { W.active = on; if (host) host.style.display = on ? '' : 'none'; if (on) { frame(); clock.getDelta(); } };
   W.preview = v => { setVenue(v); };
   window.World = W;

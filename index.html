@@ -255,6 +255,23 @@ body[data-venue=parthenon] .forum{background:rgba(80,50,30,.12)}
 @keyframes hitflash{20%{box-shadow:0 0 0 3px #e0191b,0 0 40px rgba(224,25,27,.9)}}
 .glowup{animation:glowup 1s}
 @keyframes glowup{30%{filter:brightness(1.6) drop-shadow(0 0 18px rgba(255,210,110,.9))}}
+.mag{position:fixed;z-index:70;pointer-events:none;filter:drop-shadow(0 14px 28px rgba(0,0,0,.7));animation:magin .12s ease-out}
+.mag img{width:100%;display:block;border-radius:10px}
+@keyframes magin{from{opacity:0;transform:scale(.92)}}
+@media (prefers-reduced-motion:reduce){.mag{animation:none}}
+/* ---------- character editor ---------- */
+.panel.lookp{width:min(860px,96vw);max-width:none}
+.lookgrid{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:16px;align-items:start}
+.lookprev{background:radial-gradient(circle at 50% 40%,#5a3b22,#1c120a);border-radius:12px;border:1px solid var(--line);aspect-ratio:5/6}
+.lookprev canvas{width:100%;height:100%;display:block}
+.lookrows{display:grid;gap:10px;max-height:min(56vh,520px);overflow:auto;padding-right:4px}
+.lrow{display:grid;gap:5px}.lrow>span{font-weight:700;font-size:14px}
+.lopts{display:flex;flex-wrap:wrap;gap:6px}
+.lopts .sw{width:34px;height:34px;border-radius:50%;border:2px solid rgba(0,0,0,.5);cursor:pointer;padding:0}
+.lopts .chip{min-height:34px;padding:4px 12px;border-radius:99px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:inherit;font:600 14px Barlow,sans-serif;cursor:pointer}
+.lopts [aria-pressed=true]{outline:3px solid var(--gold);outline-offset:2px}
+.lopts .chip[aria-pressed=true]{background:var(--gold);color:#1b1206}
+@media (max-width:640px){.lookgrid{grid-template-columns:1fr}.lookprev{max-width:200px;justify-self:center;width:100%}}
 /* ---------- card effects (toggle) ---------- */
 .card .cf{display:block;position:relative;border-radius:8px}
 .card .sh{display:none}
@@ -396,6 +413,7 @@ body.three{--cw:clamp(70px,min(12vh,8.4vw),118px)}
   <button class="logo" id="homeBtn" title="Main menu">Philosofights</button>
   <span id="status"></span>
   <button class="btn ghost sm" id="viewBtn" hidden>3D table</button>
+  <button class="btn ghost sm" id="detailBtn" hidden title="How sharp the 3D table is drawn">Pixels: medium</button>
   <button class="btn ghost sm" id="fxBtn" aria-pressed="true" title="3D cards and play effects">Effects: on</button>
   <button class="btn ghost sm" id="indexBtn">Cards</button>
   <button class="btn ghost sm" id="rulesBtn">Rules</button>
@@ -409,6 +427,7 @@ body.three{--cw:clamp(70px,min(12vh,8.4vw),118px)}
         <button class="btn red" data-go="solo">Play against the computer<small>You and 1 to 4 computer philosophers</small></button>
         <button class="btn" data-go="hotseat">Pass and play<small>2 to 5 people sharing one screen</small></button>
         <button class="btn" data-go="online">Play online<small>Open a room and share its code with friends</small></button>
+        <button class="btn ghost" data-go="look">Your character<small>Pick hair, clothes and a hat for your figure at the table</small></button>
       </div>
       <p class="venue-name" id="venueName"></p>
     </div>
@@ -426,6 +445,7 @@ body.three{--cw:clamp(70px,min(12vh,8.4vw),118px)}
 <div id="fly" aria-hidden="true"></div>
 <script src="vendor/three.min.js"></script>
 <script src="engine.js"></script>
+<script src="looks.js"></script>
 <script src="world.js"></script>
 <script src="fx.js"></script>
 <script src="vendor/peerjs.min.js"></script>
